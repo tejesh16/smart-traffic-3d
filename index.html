@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Emergency Traffic Corridor | 74HC148 & Arduino Nano</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        }
+
+        body {
+            background: #060b14;
+            color: #f1f5f9;
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+        }
+
+        /* Top Left Header */
+        .top-badge {
+            position: fixed;
+            top: 16px;
+            left: 16px;
+            z-index: 10;
+            background: rgba(10, 17, 30, 0.85);
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            backdrop-filter: blur(10px);
+            padding: 12px 16px;
+            border-radius: 12px;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+            max-width: 390px;
+        }
+
+        .top-badge h1 {
+            font-size: 15px;
+            font-weight: 700;
+            color: #38bdf8;
+            letter-spacing: 0.4px;
+        }
+
+        .top-badge p {
+            font-size: 11.5px;
+            color: #94a3b8;
+            margin-top: 3px;
+        }
+
+        /* 16x2 I2C LCD Simulator */
+        .lcd-bezel {
+            margin-top: 10px;
+            background: #1e293b;
+            padding: 8px;
+            border-radius: 8px;
+            border: 2px solid #334155;
+        }
+
+        .lcd-label {
+            font-size: 9.5px;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            margin-bottom: 4px;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .lcd-screen {
+            background: linear-gradient(180deg, #1d4ed8 0%, #1e40af 100%);
+            border: 2px solid #0f172a;
+            border-radius: 4px;
+            padding: 6px 10px;
+            font-family: "Consolas", "Courier New", monospace;
+            color: #e0f2fe;
+            text-shadow: 0 0 6px rgba(186, 230, 253, 0.8);
+            font-size: 13px;
+            line-height: 1.35;
+            letter-spacing: 1px;
+            box-shadow: inset 0 0 12px rgba(0, 0, 0, 0.5);
+        }
+
+        .lcd-screen.emergency-lcd {
+            background: linear-gradient(180deg, #065f46 0%, #047857 100%);
+            color: #ecfdf5;
+            text-shadow: 0 0 8px rgba(167, 243, 208, 0.9);
+        }
+
+        /* Right Telemetry & Hardware Control HUD */
+        .hud-panel {
+            position: fixed;
+            top: 16px;
+            right: 16px;
+            bottom: 16px;
+            width: 350px;
+            z-index: 10;
+            background: rgba(10, 17, 30, 0.88);
+            border: 1px solid rgba(56, 189, 248, 0.3);
+            backdrop-filter: blur(12px);
+            border-radius: 14px;
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 11px;
+            overflow-y: auto;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+        }
+
+        .hud-title {
+            font-size: 14px;
+            font-weight: 700;
+            color: #34d399;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            padding-bottom: 6px;
+        }
+
+        .status-banner {
+            background: rgba(16, 185, 129, 0.14);
+            border: 1px solid rgba(16, 185, 129, 0.45);
+            color: #6ee7b7;
+            padding: 8px 10px;
+            border-radius: 8px;
+            font-size: 12px;
+            font-weight: 700;
+            text-align: center;
+            transition: all 0.25s ease;
+        }
+
+        .status-banner.alert {
+            background: rgba(239, 68, 68, 0.2);
+            border-color: rgba(248, 113, 113, 0.7);
+            color: #fca5a5;
+            animation: pulseAlert 0.8s infinite alternate;
+        }
+
+        @keyframes pulseAlert {
+            from {
+                box-shadow: 0 0 4px rgba(239, 68, 68, 0.3);
+            }
+
+            to {
+                box-shadow: 0 0 14px rgba(239, 68, 68, 0.75);
+            }
+        }
+
+        .card {
+            background: rgba(15, 23, 42, 0.75);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            border-radius: 10px;
+            padding: 10px;
+        }
+
+        .card h3 {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.7px;
+            color: #94a3b8;
+            margin-bottom: 7px;
+        }
+
+        .reg-row {
+            display: flex;
+            justify-content: space-between;
+            font-family: "Consolas", monospace;
+            font-size: 12px;
+            padding: 3px 0;
+            border-bottom: 1px dashed rgba(148, 163, 184, 0.12);
+        }
+
+        .reg-row:last-child {
+            border-bottom: none;
+        }
+
+        .reg-val {
+            color: #38bdf8;
+            font-weight: 700;
+        }
+
+        .reg-val.active {
+            color: #34d399;
+        }
+
+        .btn-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 7px;
+        }
+
+        button {
+            border: none;
+            border-radius: 7px;
+            padding: 8px 6px;
+            font-size: 11.5px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: transform 0.12s ease, filter 0.15s ease;
+        }
+
+        button:hover {
+            filter: brightness(1.12);
+            transform: translateY(-1px);
+        }
+
+        button:active {
+            transform: scale(0.97);
+        }
+
+        .btn-d0 {
+            background: #dc2626;
+            color: #fff;
+        }
+
+        .btn-d1 {
+            background: #ea580c;
+            color: #fff;
+        }
+
+        .btn-d2 {
+            background: #d97706;
+            color: #fff;
+        }
+
+        .btn-d3 {
+            background: #2563eb;
+            color: #fff;
+        }
+
+        .btn-conflict {
+            grid-column: span 2;
+            background: linear-gradient(90deg, #7c3aed, #db2777);
+            color: #fff;
+            margin-top: 2px;
+        }
+
+        .btn-reset {
+            grid-column: span 2;
+            background: #10b981;
+            color: #052e16;
+        }
+
+        .audio-toggle {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 11.5px;
+            color: #cbd5e1;
+            margin-top: 6px;
+        }
+
+        .pipeline-steps {
+            display: flex;
+            justify-content: space-between;
+            gap: 4px;
+            margin-top: 4px;
+        }
+
+        .pipe-box {
+            flex: 1;
+            text-align: center;
+            font-size: 9.5px;
+            padding: 5px 3px;
+            border-radius: 6px;
+            background: rgba(30, 41, 59, 0.8);
+            border: 1px solid rgba(148, 163, 184, 0.2);
+            color: #94a3b8;
+            transition: all 0.2s;
+        }
+
+        .pipe-box.lit {
+            background: rgba(16, 185, 129, 0.22);
+            border-color: #34d399;
+            color: #ecfdf5;
+            font-weight: 700;
+        }
+
+        .controls-hint {
+            font-size: 10.5px;
+            color: #64748b;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="canvas-container"></div>
+
+    <!-- Top-Left Project Title & 16x2 I2C LCD Display -->
+    <div class="top-badge">
+        <h1>3D Emergency Traffic Corridor</h1>
+        <p>74HC148 Priority Encoder • Arduino Nano • 433MHz RF</p>
+
+        <div class="lcd-bezel">
+            <div class="lcd-label">
+                <span>16×2 I2C LCD (SDA:A4 / SCL:A5)</span>
+                <span id="buzzer-state">BUZZER: OFF</span>
+            </div>
+            <div class="lcd-screen" id="lcd-display">
+                <div id="lcd-line-1">SYSTEM STATUS: </div>
+                <div id="lcd-line-2">NORMAL CYCLE OK </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right-Hand Hardware Registers & RF Remote HUD -->
+    <div class="hud-panel">
+        <div class="hud-title">Hardware Priority & Signal Telemetry</div>
+
+        <div class="status-banner" id="corridor-banner">
+            MODE: NORMAL TIMER LOOP (D5–D10)
+        </div>
+
+        <!-- Real-Time Pipeline Visualization -->
+        <div class="card">
+            <h3>Real-Time Operational Pipeline</h3>
+            <div class="pipeline-steps">
+                <div class="pipe-box lit" id="pipe-1">1. RF 433MHz</div>
+                <div class="pipe-box" id="pipe-2">2. 74HC148</div>
+                <div class="pipe-box" id="pipe-3">3. Nano MCU</div>
+                <div class="pipe-box" id="pipe-4">4. Green Wave</div>
+            </div>
+        </div>
+
+        <!-- Hardware & Encoder Registers -->
+        <div class="card">
+            <h3>74HC148 & Arduino Nano Registers</h3>
+            <div class="reg-row">
+                <span>FSM_STATE:</span>
+                <span class="reg-val active" id="reg-fsm">NORMAL_FLOW</span>
+            </div>
+            <div class="reg-row">
+                <span>RF_IN (D3..D0):</span>
+                <span class="reg-val" id="reg-rf">0000 (IDLE)</span>
+            </div>
+            <div class="reg-row">
+                <span>74HC148_IN (Active-Low):</span>
+                <span class="reg-val" id="reg-enc-in">1111</span>
+            </div>
+            <div class="reg-row">
+                <span>74HC148_OUT (A2 A1 A0):</span>
+                <span class="reg-val" id="reg-enc-out">111 (NO_INT)</span>
+            </div>
+            <div class="reg-row">
+                <span>DECODED_BINARY:</span>
+                <span class="reg-val" id="reg-bin">---</span>
+            </div>
+            <div class="reg-row">
+                <span>ACTIVE_GREEN_LANE:</span>
+                <span class="reg-val active" id="reg-lane">NORTH ↔ SOUTH</span>
+            </div>
+        </div>
+
+        <!-- 433MHz RF Remote Simulator -->
+        <div class="card">
+            <h3>433MHz 4-Channel RF Keychain Remote</h3>
+            <div class="btn-grid">
+                <button class="btn-d0" onclick="triggerEmergency(0)">D0: North (P1)</button>
+                <button class="btn-d1" onclick="triggerEmergency(1)">D1: South (P2)</button>
+                <button class="btn-d2" onclick="triggerEmergency(2)">D2: East (P3)</button>
+                <button class="btn-d3" onclick="triggerEmergency(3)">D3: West (P4)</button>
+                <button class="btn-conflict" onclick="triggerConflictDemo()">
+                    ⚡ Simultaneous Conflict (D0 + D2)
+                </button>
+                <button class="btn-reset" onclick="clearEmergency()">
+                    Clear All Emergency & Resume
+                </button>
+            </div>
+            <div class="audio-toggle">
+                <span>Active Buzzer Siren Audio (Pin D11):</span>
+                <input type="checkbox" id="sound-enabled" checked />
+            </div>
+        </div>
+
+        <!-- Pin Mapping Reference from PPT -->
+        <div class="card">
+            <h3>Hardware Priority Truth Table</h3>
+            <div class="reg-row"><span>D0 North (Highest)</span><span class="reg-val">Code: 000</span></div>
+            <div class="reg-row"><span>D1 South (2nd)</span><span class="reg-val">Code: 001</span></div>
+            <div class="reg-row"><span>D2 East (3rd)</span><span class="reg-val">Code: 010</span></div>
+            <div class="reg-row"><span>D3 West (4th)</span><span class="reg-val">Code: 011</span></div>
+        </div>
+
+        <div class="controls-hint">
+            <b>Camera:</b> Left-drag to orbit • Right-drag to pan • Scroll to zoom.
+            Watch ambulances emit pulsing 433MHz RF waves as they approach!
+        </div>
+    </div>
+
+    <!-- On-screen error reporter -->
+    <script>
+        function showScreenError(msg) {
+            let box = document.getElementById("err-banner");
+            if (!box) {
+                box = document.createElement("div");
+                box.id = "err-banner";
+                box.style.cssText =
+                    "position:fixed;bottom:14px;left:14px;z-index:9999;background:#7f1d1d;color:#fecaca;border:1px solid #f87171;padding:10px 14px;border-radius:8px;font-family:Consolas,monospace;font-size:12px;max-width:55vw;";
+                document.body.appendChild(box);
+            }
+            box.textContent = "Error: " + msg;
+        }
+        window.addEventListener("error", (e) => showScreenError(e.message));
+        window.addEventListener("unhandledrejection", (e) =>
+            showScreenError(e.reason?.message || e.reason)
+        );
+    </script>
+
+    <!-- Three.js via esm.sh (handles sub-imports cleanly without unpkg hangs) -->
+    <script type="importmap">
+    {
+      "imports": {
+        "three": "https://esm.sh/three@0.160.0",
+        "three/addons/": "https://esm.sh/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+    <script type="module" src="./app.js"></script>
+</body>
+
+</html>
